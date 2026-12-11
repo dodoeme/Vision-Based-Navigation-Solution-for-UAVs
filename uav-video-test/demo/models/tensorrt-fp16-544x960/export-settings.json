@@ -1,0 +1,28 @@
+{
+  "created": "2026-10-17T21:12:49.343242",
+  "settings": {
+    "format": "engine",
+    "imgsz": [
+      544,
+      960
+    ],
+    "batch": 1,
+    "dynamic": false,
+    "quantize": 16,
+    "device": 0,
+    "workspace": 2,
+    "opset": 17,
+    "simplify": false,
+    "nms": null
+  },
+  "source_sha256": "9b09cc8bf347f0fc8a5f7657480587f25db09b34bf33b0652110fb03a8ad4fef",
+  "tensorrt": "8.6.2",
+  "torch": "2.3.0",
+  "cuda": "12.2",
+  "ultralytics": "8.4.171",
+  "onnx": "1.16.1",
+  "gpu": "Orin",
+  "l4t": "# R36 (release), REVISION: 3.0, GCID: 36923193, BOARD: generic, EABI: aarch64, DATE: Fri Jul 19 23:24:25 UTC 2024\n# KERNEL_VARIANT: oot\nTARGET_USERSPACE_LIB_DIR=nvidia\nTARGET_USERSPACE_LIB_DIR_PATH=usr/lib/aarch64-linux-gnu/nvidia",
+  "engine": "/home/rtd-2/uav-video-test/demo/models/tensorrt-fp16-544x960/yolo26n.engine",
+  "engine_sha256": "8d7367d74570673414a25b71a74db016826747760e9dc22014b8cfe12b517420"
+}

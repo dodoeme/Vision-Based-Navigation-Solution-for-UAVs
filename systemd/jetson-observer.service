@@ -1,0 +1,17 @@
+[Unit]
+Description=Jetson camera and telemetry dashboard
+Wants=nvargus-daemon.service
+After=nvargus-daemon.service
+
+[Service]
+User=rtd-2
+WorkingDirectory=/home/rtd-2/uav-observer
+NoNewPrivileges=yes
+Environment=OBSERVER_ARGS=
+EnvironmentFile=-/home/rtd-2/.config/jetson-observer.env
+ExecStart=/home/rtd-2/uav-video-test/.venv/bin/python -B /home/rtd-2/uav-observer/app.py $OBSERVER_ARGS
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

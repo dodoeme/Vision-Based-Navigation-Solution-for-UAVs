@@ -1,0 +1,342 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jetson Ground Station</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; padding: 10px 14px; font: 15px/1.35 Roboto, "Segoe UI", sans-serif; color: #17232b }
+  h1 { margin: 0 0 6px; font-size: 1.3rem }
+  #warnings { color: #b00000; font-weight: bold; white-space: pre-line }
+  #warnings:not(:empty) { margin-bottom: 6px }
+  #reviewImage { max-width: min(100%, 960px); height: auto; display: block }
+  #review { margin: 0; min-height: 0 }
+  #reviewImage { margin: auto }
+  .video-stack { min-width: 0; min-height: 0 }
+  .view-label { display: block; margin: 3px 0 }
+  .view-label span, #previewCaption { font-size: .9em; color: #43535f }
+  #webrtcVideo { display: block; width: 100%; height: auto; max-width: 640px; margin: auto;
+    object-fit: contain; background: #182026 }
+  #previewFrame { position: relative }
+  #selectionImage { position: absolute; inset: 0; width: 100%; height: 100%; max-width: 640px;
+    margin: auto; object-fit: contain; background: #182026; pointer-events: none }
+  .instruments { min-width: 0 }
+  table { width: 100%; border-collapse: collapse }
+  caption { text-align: left; font-weight: 650; font-size: 1.1rem }
+  th, td { padding: 4px 0; border-bottom: 1px solid #d9e1e6 }
+  th { width: 5.6em; white-space: nowrap; text-align: left; vertical-align: top; padding-right: 1em }
+  .reading { display: inline-block; margin-right: .7em }
+  .reading > span { font-weight: 600; font-variant-numeric: tabular-nums }
+  summary { cursor: pointer }
+  details, fieldset { margin: 8px 0 0 }
+  fieldset { min-width: 0; padding: 6px 10px; border: 1px solid #c6d0d7 }
+  legend { font-weight: 600 }
+  p { margin: 4px 0 }
+  input[type="number"] { width: 5.5em }
+  button, input, select { font: inherit }
+  [hidden] { display: none !important }
+  #phaseControls button { margin: 2px 0 }
+  #phaseCards { grid-area: 3 / 1; display: flex; overflow-x: auto; gap: 5px }
+  #phaseCards img { display: block; height: 46px; margin: auto }
+  #phaseCards button { flex: none; font-size: 12px }
+  body.phase th, body.phase td { padding-block: 2px }
+  body.phase .reading { margin-right: .45em }
+  @media (max-height: 660px) and (min-width: 800px) {
+    body.phase .instruments { font-size: 13px }
+    body.phase fieldset { margin-top: 4px }
+  }
+  @media (min-width: 800px) {
+    body { height: 100dvh; display: flex; flex-direction: column }
+    .dashboard { flex: 1; min-height: 0; display: grid; column-gap: 16px;
+      grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); grid-template-rows: minmax(0, 1fr) auto auto }
+    .dashboard:has(#review:not([hidden])) { grid-template-rows: minmax(0, 1fr) minmax(0, 2fr) auto }
+    .video-stack { grid-area: 1 / 1; display: flex; flex-direction: column }
+    .preview-frame, .review-frame { min-height: 0; container-type: size; text-align: center; background: #f1f4f6 }
+    .preview-frame { flex: 1 }
+    #webrtcVideo { height: 100% }
+    #reviewImage { max-width: min(100cqw, 960px); max-height: 100cqh }
+    .instruments { grid-area: 1 / 2 / 4 / 3; overflow: auto; padding: 0 4px }
+    #review:not([hidden]) { grid-area: 2 / 1; display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 3px }
+  }
+  @media (min-width: 800px) and (max-width: 1150px) {
+    .dashboard { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) }
+  }
+  @media (min-width: 800px) and (max-height: 720px) {
+    .instruments { font-size: 14px }
+  }
+</style>
+<h1>Jetson Ground Station</h1>
+<div id="warnings" role="alert"></div>
+<div id="recordingPanel" hidden><span id="recordingLabel" role="status"></span>
+  <button type="button" id="stopRecording" disabled>Stop laptop recording</button></div>
+<main class="dashboard">
+<section class="video-stack" aria-label="Live camera">
+  <div><button id="noVideoMode" type="button" aria-pressed="false" disabled>No-video mode</button>
+    <span id="noVideoResult" role="status"></span></div>
+  <label class="view-label"><input id="webrtcEnabled" type="checkbox" checked> WebRTC video
+    · <span id="webrtcState">Off</span></label>
+  <div id="previewFrame" class="preview-frame" hidden>
+    <video id="webrtcVideo" autoplay muted playsinline aria-label="Annotated camera video"></video>
+    <canvas id="selectionImage" hidden aria-hidden="true"></canvas>
+  </div>
+  <p id="previewCaption" hidden>Click a tracked box to select it.
+    <output id="webrtcCoordinates" aria-live="polite"></output></p>
+  <div id="noVideoTracks" hidden>
+    <p id="visiblePeople"></p>
+    <div id="calibrationTracks" hidden></div>
+  </div>
+</section>
+<aside class="instruments" aria-label="Telemetry and controls">
+<table><caption>Telemetry</caption><tbody>
+  <tr><th>Control</th><td id="control"></td></tr>
+  <tr><th>Motion</th><td id="motion"></td></tr>
+  <tr><th>Power</th><td id="power"></td></tr>
+  <tr><th>Links</th><td id="links"></td></tr>
+</tbody></table>
+<details open><summary>More telemetry</summary><div id="more"></div></details>
+<fieldset id="guidedPlan">
+  <legend>Observer only</legend>
+  <div id="planLimits"></div>
+  <p><span id="distanceLabel">Desired estimated distance</span>: <strong id="planDistance">—</strong>
+    · Distance dead zone: <strong id="planDeadzone">—</strong></p>
+  <form id="distanceForm">
+    <select id="planSetting" aria-label="Setting to edit">
+      <option value="standoff_m">Desired distance (m)</option>
+      <option value="min_alt_home_m">Minimum altitude above home (m)</option>
+    </select>
+    <input id="distance" aria-label="New value in metres" type="number" step="any" min="0" required>
+    <button id="applyDistance" disabled>Apply</button>
+    <span id="distanceResult" role="status"></span>
+  </form>
+</fieldset>
+<section id="phaseControls" hidden>
+  <div id="observationControls">
+  <p><strong id="actionState"></strong> <span id="trackState"></span></p>
+  <div id="turnInputs" hidden>
+    <label>Step (°) <input id="step" type="number" min="1" max="179" value="30"></label>
+    <label>Period (s) <input id="period" type="number" min="0.1" step="0.1" value="4"></label>
+    <button id="turn">Start scan</button> <button id="cancelTurn">Stop scan</button>
+  </div>
+  <button id="sampleView">Sample current view</button> <button id="stopSeeking">Clear selection</button>
+  <button id="clearViews">Clear cards</button>
+  <button type="button" id="enterCalibration" hidden>Calibrate distance…</button>
+  <p id="sampleState"></p>
+  </div>
+  <fieldset id="calibrationPanel" hidden>
+    <legend>Distance calibration</legend>
+    <p id="calibrationTarget"></p>
+    <p id="calibrationEstimate"></p>
+    <form id="calibrationForm">
+      <label>Measured straight-line distance (m)
+        <input id="knownDistance" type="number" inputmode="decimal" min="0" step="any" required disabled>
+      </label>
+      <button type="submit" id="calibrate" disabled>Calibrate</button>
+    </form>
+    <p id="calibrationGuard"></p>
+    <p id="calibrationProgress" role="status"></p>
+    <button type="button" id="exitCalibration">Exit calibration</button>
+  </fieldset>
+  <p id="phaseMessage" role="status"></p>
+</section>
+</aside>
+  <div id="phaseCards" hidden></div>
+  <figure id="review" hidden>
+    <figcaption id="reviewLabel"></figcaption>
+    <div class="review-frame"><img id="reviewImage" alt="Saved camera view"></div>
+  </figure>
+</main>
+<script>
+"use strict";
+const el = id => document.getElementById(id);
+const now = () => performance.now() / 1000;
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+// Telemetry readings per table row: [key in the status, label, decimals (1 if not given)]
+const fields = {
+  control: [["mode","Mode"],["armed","Armed"],["sending","Observer sending"],
+    ["vx_m_s","Cmd vx (m/s)",2],["yaw_rate_deg_s","Cmd yaw rate (°/s)",2]],
+  motion: [["alt_home_m","Altitude above home (m)"],["guided_alt_m","GUIDED entry altitude (m)"],
+    ["climb_m_s","Climb rate (m/s)"],["ground_speed_m_s","Ground speed (m/s)"],
+    ["heading_deg","Heading (°)"],["distance_home_m","Distance from home (m)"],
+    ["lat_deg","Latitude (°)",6],["lon_deg","Longitude (°)",6]],
+  power: [["voltage_v","Battery (V)"],["current_a","Current (A)"],["charge_pct","Remaining (%)",0],
+    ["airborne_s","Time airborne (s)",0]],
+  links: [["rc_link","RC link"],["heartbeat_age_s","Heartbeat age (s)"],["status_age","Dashboard update age (s)"]],
+  more: [["gps_fix","GPS fix"],["satellites","Satellites",0],["last_gps","Last known GPS (°)"],
+    ["gps_age","Last GPS update (s ago)"],["roll_deg","Roll (°)"],["pitch_deg","Pitch (°)"],
+    ["received_hz","Camera capture (fps)"],["cpu_temp_c","Jetson CPU (°C)"]]
+};
+const cells = {};
+for (const row in fields) {
+  for (const [key, label, digits = 1] of fields[row]) {
+    const field = document.createElement("span"), value = document.createElement("span");
+    field.className = "reading";
+    value.textContent = "—";
+    field.append(label + " ", value);
+    el(row).append(field);
+    cells[key] = {value, digits};
+  }
+}
+
+// Result of a request that the Jetson did not accept, for the laptop recording.
+function responseOutcome(sent, responseCode, error) {
+  if (!sent) return "not_sent";
+  if (responseCode >= 400) return "rejected";
+  if (error.name === "TimeoutError") return "timeout";
+  return "unconfirmed";
+}
+
+// The 4G link sometimes hangs for a few seconds, so the status is only called stale after 10 s.
+// For the Pixhawk data 3 s is used (the same as on the Jetson).
+const opened = now(), staleTime = 10, pixhawkStaleTime = 3;
+const requestTimeoutMs = 10000;
+let status, statusAt, firstTelemetryAt, lastFix;
+let savingDistance = false;
+
+// remember the video checkbox when the page is reloaded
+const videoToggle = el("webrtcEnabled");
+try { videoToggle.checked = sessionStorage.getItem("webrtcEnabled") !== "false"; } catch {}
+videoToggle.addEventListener("change", () => {
+  try { sessionStorage.setItem("webrtcEnabled", String(videoToggle.checked)); } catch {}
+});
+
+el("planSetting").onchange = () => {
+  el("distance").value = "";
+  el("distanceResult").textContent = "";
+};
+
+// "Apply" for the desired distance or the minimum altitude
+el("distanceForm").onsubmit = async event => {
+  event.preventDefault();
+  const input = el("distance"), value = input.valueAsNumber;
+  const field = el("planSetting").value, altitude = field === "min_alt_home_m";
+  if (!Number.isFinite(value) || value <= 0) {
+    el("distanceResult").textContent = "Enter a value greater than zero.";
+    return;
+  }
+  if (savingDistance || !status || now() - statusAt >= staleTime) return;
+  savingDistance = true;
+  el("applyDistance").disabled = true;
+  el("planSetting").disabled = true;
+  el("distanceResult").textContent = "";
+  const action = altitude ? "min-altitude" : "standoff";
+  recordingEvent("operator_action", {action, arguments:{[field]:value}});
+  let responseCode;
+  try {
+    const session = status.session;
+    const body = {session, [field]:value};
+    if (status.recording?.active) body.viewer_id = viewerId;
+    const response = await fetch("/settings/" + action, {method:"POST", headers:{"Content-Type":"application/json"},
+      signal:AbortSignal.timeout(requestTimeoutMs), body:JSON.stringify(body)});
+    responseCode = response.status;
+    if (!response.ok) throw Error(await response.text());
+    const accepted = await response.json();
+    recordingEvent("action_response", {action, outcome:"accepted", accepted:true, http_status:responseCode, response:accepted});
+    if (status?.session !== session) return;  // the Jetson restarted in the meantime
+    el("distanceResult").textContent = (altitude ? "Minimum altitude" : "Desired distance") +
+      " set to " + accepted[field] + " m.";
+    if (input.valueAsNumber === value) input.value = "";
+  } catch (error) {
+    recordingEvent("action_response", {action, http_status:responseCode, accepted:responseCode >= 400 ? false : null,
+      outcome:responseOutcome(true, responseCode, error), reason:error.message});
+    el("distanceResult").textContent = "Could not confirm the change. " + error.message;
+  } finally {
+    savingDistance = false;
+    render();
+  }
+};
+
+const viewerId = Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
+
+async function pollStatus() {
+  while (true) {
+    try {
+      const requestedAt = now();
+      const next = await readDashboardStatus("/status?viewer=" + viewerId);
+      const sameSession = next.session === status?.session;
+      // a poll that was sent before the no-video button was confirmed still has the old value
+      if (sameSession && requestedAt < videoModeConfirmedAt) next.no_video = status.no_video;
+      const previewChanged = !sameSession || next.no_video !== status?.no_video;
+      if (!sameSession) {
+        el("distanceResult").textContent = "";
+        el("review").hidden = true;
+        lastFix = firstTelemetryAt = undefined;
+      }
+      // don't go back to an older state if an action already gave us a newer one
+      if (sameSession && next.phase && next.phase.revision < status.phase.revision) next.phase = status.phase;
+      status = next;
+      statusAt = now();
+      if (previewChanged) restartPreview();
+      const t = status.telemetry;
+      firstTelemetryAt = t ? (firstTelemetryAt ?? statusAt) : undefined;
+      if (Number.isFinite(t?.lat_deg) && Number.isFinite(t?.lon_deg)) {
+        lastFix = {text:t.lat_deg.toFixed(6) + ", " + t.lon_deg.toFixed(6),
+                   at:Number.isFinite(t.gps_age_s) ? statusAt - t.gps_age_s : null};
+      }
+      render();
+    } catch (error) {
+      recordingConnection("status", "down", error.message);
+    }
+    await sleep(500);
+  }
+}
+
+function render() {
+  const time = now(), age = time - (statusAt ?? opened);
+  const stale = age >= staleTime, t = status?.telemetry, camera = status?.camera;
+  if (status) renderPhase(stale);
+
+  const plan = stale ? null : status?.guided_plan;
+  el("applyDistance").disabled = savingDistance || !plan;
+  el("planSetting").disabled = savingDistance || !plan;
+  el("planDistance").textContent = plan ? plan.standoff_m + " m" : "—";
+  let deadzone = "—";
+  if (Number.isFinite(plan?.distance_deadzone_m))
+    deadzone = "±" + plan.distance_deadzone_m.toLocaleString("en", {minimumFractionDigits:2, maximumFractionDigits:6}) + " m";
+  el("planDeadzone").textContent = deadzone;
+  el("planLimits").textContent = plan ? "Minimum altitude above home " + plan.min_alt_home_m + " m" : "";
+
+  // Pixhawk staleness is judged with the age the Jetson measured, so a slow link to the laptop
+  // alone does not make it look stale.
+  const hbAge = Number.isFinite(t?.heartbeat_age_s) ? t.heartbeat_age_s + age : null;
+  const hbStale = t && (t.heartbeat_age_s ?? (statusAt - firstTelemetryAt)) >= pixhawkStaleTime;
+  const v = stale || hbStale ? {} : {...t};   // values to show, empty when they are too old
+  v.sending = !stale && Boolean(v.sending);
+  v.status_age = statusAt === undefined ? null : age;
+  v.heartbeat_age_s = hbAge;
+  v.last_gps = lastFix?.text;
+  v.gps_age = lastFix?.at == null ? null : time - lastFix.at;
+  if (stale || lastFix?.at == null || statusAt - lastFix.at >= pixhawkStaleTime) v.lat_deg = v.lon_deg = null;
+  v.cpu_temp_c = stale ? null : status?.cpu_temp_c;
+  v.received_hz = stale ? null : camera?.received_hz;
+
+  const alerts = [];
+  if (laptopWarning) alerts.push(laptopWarning);
+  if (status?.recording?.warning) alerts.push("Jetson writer: " + status.recording.warning);
+  if (stale) alerts.push("Dashboard link stale. No fresh status for " + staleTime + " s.");
+  if (!stale && hbStale) alerts.push("No Pixhawk telemetry received for " + pixhawkStaleTime + " s");
+  if (!stale && t?.error) alerts.push("Telemetry input: " + t.error);
+  if (!stale && camera?.error) alerts.push(camera.error);
+  // these three stay visible even when the data is old
+  const prefix = stale || hbStale ? "Last reported: " : "";
+  if (t?.battery_low) alerts.push(prefix + "Low battery");
+  if (t?.rc_failsafe) alerts.push(prefix + "RC failsafe");
+  if (t?.position_unhealthy) alerts.push(prefix + "Position estimate unhealthy");
+  const warning = alerts.join("\n");
+  if (el("warnings").textContent !== warning) el("warnings").textContent = warning;
+
+  for (const key in cells) {
+    const cell = cells[key], x = v[key];
+    let text = "—";
+    if (Number.isFinite(x)) text = x.toFixed(cell.digits);
+    else if (typeof x === "boolean") text = x ? "Yes" : "No";
+    else if (typeof x === "string" && x) text = x;
+    if (cell.value.textContent !== text) cell.value.textContent = text;
+  }
+}
+</script>
+<script src="/recorder.js"></script>
+<script src="/phase.js"></script>
+<script src="/preview.js"></script>
+<script>pollStatus(); setInterval(render, 250);</script>
+</html>
